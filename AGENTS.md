@@ -6,37 +6,39 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **YOFC-IOT** is an OSGi bundle-based IoT edge gateway platform built on **Eclipse Kura** and **Eclipse Vert.x**. It produces OSGi bundles (`.jar`) and deployable OSGi Deployment Packages (`.dp` files). The platform supports industrial protocols (OPC UA, PLC4X, Modbus, S7, EtherNet/IP), time-series databases (InfluxDB v1/v2), and embedded databases (H2).
 
-- **Language:** Java 17
-- **Build:** Apache Maven (multi-module)
+- **Language:** Java 21（`maven-compiler-plugin` `<release>21</release>`；父 POM 为 `org.eclipse.kura:kura-build-parent:6.0.0-SNAPSHOT`）
+- **Build:** Apache Maven + Maven Bundle Plugin 6.0.0（多模块，**非 Tycho**）；`kura-dp-maven-plugin` 生成 `.dp`
 - **Runtime:** Apache Felix OSGi / Eclipse Kura gateway
-- **Remote:** https://gitee.com/heyoulin/IdeaProjects/yofc-iot
+- **Remote:** https://github.com/spnettec/kura-iot（分支 `heyoulin-kura`）
 
 ## Build Commands
 
+前置条件：`kura-build-parent`、`org.eclipse.kura.api`（`3.0.0-SNAPSHOT`）及匹配的 YOFC PLC4X `2.0.0.B-SNAPSHOT` 已安装到**同一个** Maven 缓存（工作空间 `kura/build-all.sh` 会按此顺序先构建它们）。
+
 ```bash
-# Build all modules (produces .dp files in each module's target/)
+# 全部模块：各模块 target/ 产出 OSGi bundle .jar 与 .dp
 mvn clean install
 
-# Build with tests enabled (tests are skipped by default)
-mvn clean install -DskipTests=false
+# 跳过测试
+mvn clean install -DskipTests
 
-# Build a single module
+# 单个模块
 mvn clean install -pl com.yofc.iot.apps/com.yofc.iot.apps.opcuaserver
+
+# 隔离缓存（必须与 Kura / PLC4X 使用同一缓存）
+mvn clean install -Dmaven.repo.local=/absolute/cache
 ```
 
 ## Running Tests
 
-Tests use **JUnit 5 (Jupiter)**. They are disabled by default in the parent POM.
+测试使用 **JUnit 5 (Jupiter)**。根 POM 的 `skipTests` 属性为 `false`（2026-10-09 起），所以直接 `mvn install` 就会编译并运行测试；工作空间的 `kura/build-all.sh` 在默认 `RUN_TESTS=0` 时统一传 `-Dmaven.test.skip=true`。
 
 ```bash
-# Run all tests
-mvn test -DskipTests=false
-
-# Run tests for a specific module
-mvn test -pl com.yofc.iot.apps/com.yofc.iot.apps.opcuaserver -DskipTests=false
+mvn test                                             # 全部
+mvn test -pl com.yofc.iot.apps/com.yofc.iot.apps.opcuaserver   # 单个模块
 ```
 
-Test files live in `src/test/java/` within each module. Note: many test files are informal demos/diagnostics rather than structured unit tests.
+测试不依赖 OSGi 容器或 Docker；连接硬件/外部数据库的既有测试显式禁用（`@Disabled`），不连接生产端点。测试文件在各模块的 `src/test/java/`。构建约定的来源记录见 `MAVEN-MIGRATION.md`。
 
 ## Module Structure
 
@@ -52,16 +54,19 @@ yofc-iot (root, packaging: pom)
 │   ├── com.yofc.iot.apps.visa      # VISA instrument control (GPIB/TCP/Serial)
 │   ├── com.yofc.iot.apps.influxdb  # InfluxDB v2 connector
 │   └── com.yofc.iot.apps.influxdbv1 # InfluxDB v1 connector
-└── com.yofc.iot.repack/
-    └── yofc-repo                    # P2 update site for Jersey JAX-RS bundles
 ```
 
-> `com.yofc.iot.repack.vertx.db` (the repackaged Vert.x SQL clients + JDBC driver bundle) was migrated to the `kura-yofc-runtime` sibling repo and now ships via `kura-yofc-runtime.deb` to `/opt/eclipse/kura/siblings/yofc-runtime/6/`. yofc-iot apps still Import-Package its exported `io.vertx.*` SQL client packages at runtime — no change needed in the apps' MANIFESTs.
+共 8 个 bundle 模块，每个都配置了 `kura-dp-maven-plugin`。`com.yofc.iot.repack/` 目录已整体迁出本仓库：`com.yofc.iot.repack.vertx.db`（重打包的 Vert.x SQL clients + JDBC 驱动）自 2026-05-24 起在 `kura-yofc-runtime` sibling，随 `kura-yofc-runtime.deb` 安装到 `/opt/eclipse/kura/siblings/yofc-runtime/6/`；yofc-iot 应用仍在运行时 Import-Package 其导出的 `io.vertx.*` SQL client 包，应用 MANIFEST 无需改动。原 P2 更新站点 `yofc-repo` 已不存在。
+
+关键版本以根 `pom.xml` 为准：PLC4J `2.0.0.B-SNAPSHOT`、Vert.x `5.2.1`、Netty `4.2.19.Final`、Milo `1.1.4`（内嵌，注意官方 OPC UA 驱动 sibling 用的是 1.1.2）、Jackson 3 `3.2.0`、Paho `1.2.5`、Groovy `5.0.5`、H2 `2.3.232`。
 
 ## Key Architecture Patterns
 
 ### OSGi Declarative Services
-All components are defined via SCR XML descriptors in `OSGI-INF/` directories. Components use `configuration-policy="require"` and dynamic binding. The `maven-bundle-plugin` generates MANIFEST.MF and processes `@Component`/`@Metatype` annotations.
+
+组件用 OSGi DS / Metatype **注解**声明：`@Component(configurationPolicy = ConfigurationPolicy.REQUIRE, immediate = true, …)`、`@Designate(factory = true, ocd = …Cfg.class)`、`@Reference`（部分引用显式 `DYNAMIC`/`OPTIONAL`）。`maven-bundle-plugin` 6.0.0 开启 `_dsannotations=*` 与 `_metatypeannotations=*`，据此生成 MANIFEST 与 SCR 描述符。
+
+生成物只落在 `target/`（`manifestLocation=target/osgi/generated`、`scrLocation=target/generated-scr`），源码树里没有 `OSGI-INF/*.xml` 组件描述符——模块根的 `OSGI-INF/l10n` 只是本地化资源。不要把生成的 MANIFEST 或 SCR 提交进源码目录。
 
 ### Eclipse Kura Integration
 Heavy use of Kura APIs: `Driver`, `WireComponent`/`WireEmitter`/`WireReceiver`, `AssetHelp`, `ConfigurableComponent`, `SslManagerService`, `CryptoService`. Kura API is scoped as `provided` in Maven.
@@ -94,7 +99,8 @@ ThreadingModel model = VirtualThreadSupport.VIRTUAL_THREAD_AVAILABLE
 - **Custom:** Allen-Bradley EtherNet/IP driver (port 44818)
 
 ### Repackaged Dependencies
-Historically the `com.yofc.iot.repack.vertx.db` bundle in this module repackaged Vert.x SQL clients with JDBC drivers (PostgreSQL, MySQL, MSSQL, Oracle) into a single OSGi bundle to resolve OSGi dependency issues. As of 2026-05-24 that bundle lives in the `kura-yofc-runtime` sibling (see workspace AGENTS.md). What's left in `com.yofc.iot.repack/` is only `yofc-repo` (the P2 update site).
+
+Historically this repository shipped a `com.yofc.iot.repack.vertx.db` bundle that repackaged Vert.x SQL clients with JDBC drivers (PostgreSQL, MySQL, MSSQL, Oracle) into a single OSGi bundle to resolve OSGi dependency issues. Since 2026-05-24 that bundle lives in the `kura-yofc-runtime` sibling; nothing under `com.yofc.iot.repack/` remains here.
 
 ## OSGi Component Registry
 
@@ -116,7 +122,7 @@ Components are defined in `OSGI-INF/*.xml` files. Key services:
 
 - **Dependencies are `provided` scoped:** OSGi/Kura APIs, H2, Groovy, Lombok, logging, MQTT, OSGi core -- they are expected to be available in the runtime.
 - **Embedded JARs:** Bundles embed dependencies via `<Embed-Directory>lib</Embed-Directory>` in the maven-bundle-plugin config.
-- **SCR descriptors:** Located in `OSGI-INF/` at the module root (not `src/main/resources`). The plugin exports them via `<exportScr>true</exportScr>`.
+- **SCR/manifest:** 由注解生成且只写入 `target/`（`<exportScr>true</exportScr>`）；源码目录只保留 `OSGI-INF/l10n`
 - **`.dp` output:** Each module produces a Deployment Package in `target/*.dp` for OSGi deployment.
 - **No Docker/K8s:** Deployment target is an OSGi runtime (Apache Felix / Eclipse Kura), not containers.
 
@@ -148,7 +154,7 @@ Upstream Eclipse Kura always encrypts `snapshot_N.xml` via `CryptoService`. The 
 Practical impact on yofc-iot work:
 
 - **Debugging persisted config**: with encrypt=false you can `cat snapshot_0.xml` to inspect what your component wrote — no master key needed.
-- **Sibling reinstall flows**: `kura-networking` / `kura-firewall-only` preinst rejects install once `snapshot_0.xml` is encrypted (first line ≠ `<?xml ...?>`). If yofc-iot starts Kura before networking sibling install, set encrypt=false first, or install networking before first `systemctl start kura`.
+- **Sibling install flows**: only the `kura-firewall-only` package (`kura-networking/distrib-firewall`) has a `preinst` that checks every `snapshot_*.xml` starts with an XML declaration and refuses to install on an encrypted snapshot. The normal `kura-networking` package skips snapshot handling on `upgrade`; its fresh-install customization (`customize_snapshot_network.py`) merges config blocks textually into `snapshot_0.xml` and the other `snapshot_*.xml`, which also presumes plaintext. If yofc-iot starts Kura before the networking sibling is installed, set encrypt=false first, or install networking before first `systemctl start kura`.
 - Authoritative reference and reasoning live in monorepo `kura/AGENTS.md` § *Snapshot 行为* (same project).
 
 # Codebase Memory MCP — Code Intelligence
