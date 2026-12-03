@@ -15,6 +15,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 前置条件：`kura-build-parent`、`org.eclipse.kura.api`（`3.0.0-SNAPSHOT`）及匹配的 YOFC PLC4X `2.0.0.B-SNAPSHOT` 已安装到**同一个** Maven 缓存（工作空间 `kura/build-all.sh` 会按此顺序先构建它们）。
 
+快照 DP 与内层 OSGi bundle 使用同一个 `kura.build.qualifier`，默认取 UTC 构建时间（精确到秒）。发布不同载荷时使用新的升序值，因为 Deployment Admin 根据内层 `Bundle-Version` 决定是否更新已装 bundle。Maven 坐标继续为 `-SNAPSHOT`。
+
 ```bash
 # 全部模块：各模块 target/ 产出 OSGi bundle .jar 与 .dp
 mvn clean install

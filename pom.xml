@@ -19,6 +19,8 @@
     </modules>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.build.timestamp.format>yyyyMMddHHmmss</maven.build.timestamp.format>
+        <kura.build.qualifier>${maven.build.timestamp}</kura.build.qualifier>
         <skipTests>false</skipTests>
         <vertx.version>5.2.1</vertx.version>
         <netty.version>4.2.19.Final</netty.version>
@@ -364,6 +366,8 @@
                     <niceManifest>true</niceManifest>
                     <instructions combine.self="override">
                         <Bundle-SymbolicName>${project.groupId}.${project.artifactId}</Bundle-SymbolicName>
+                        <!-- Deployment Admin updates a bundle only when its own version changes. -->
+                        <Bundle-Version>${replace;${project.version};-SNAPSHOT$;.${kura.build.qualifier}}</Bundle-Version>
                         <Automatic-Module-Name>${project.groupId}.${project.artifactId}</Automatic-Module-Name>
                         <Bundle-ActivationPolicy>lazy</Bundle-ActivationPolicy>
                         <!-- Enable processing of OSGI metatype annotations -->
