@@ -10,6 +10,7 @@
 package etherip.driver;
 
 import etherip.EtherNetIP;
+import etherip.data.CipException;
 import etherip.driver.ABPlcDriver.Config;
 import etherip.driver.request.Request;
 import etherip.driver.request.WriteParams;
@@ -291,6 +292,11 @@ public class ABPlcDriver implements Driver, ConfigurableComponent {
         ChannelRecord record = tagRecordMap.get(tagName);
         fillRecord(cipDatas[i], record);
       }
+    } catch (CipException e) {
+      // A rejected tag is a channel error, not a lost connection. Only reads can be
+      // repeated individually to retain valid results and identify the failed channel.
+      logger.warn("Batch read returned a CIP service error, reading channels individually", e);
+      readSingle(records);
     } catch (Exception e) {
       logger.error("AB PLC read error", e);
       for (int i = 0; i < tagNames.length; i++) {
