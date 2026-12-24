@@ -26,10 +26,24 @@ public class Plc4xActivate {
     public void start(BundleContext context) {
         ClassLoader classloader = context.getBundle().adapt(BundleWiring.class).getClassLoader();
         plcConnectionManager = PlcConnectionCache.getBuilder()
-                .withConnectionFactory(new DefaultPlcDriverManager(classloader)).build();
+                .withConnectionFactory(createDriverManager(classloader)).build();
         final Hashtable<String, String> props = new Hashtable<>();
         props.put("kura.service.pid", "com.yofc.plc4x.driver.plcConnectionManager");
         this.vertxRegistration = context.registerService(PlcConnectionManager.class, plcConnectionManager, props);
+    }
+
+    static DefaultPlcDriverManager createDriverManager(ClassLoader bundleLoader) {
+        // PLC4J loads drivers with the supplied loader, but their constructors discover
+        // transports through the thread context. During an update that context may
+        // still resolve providers from the previous bundle revision.
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        try {
+            thread.setContextClassLoader(bundleLoader);
+            return new DefaultPlcDriverManager(bundleLoader);
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
     }
 
     @Deactivate
