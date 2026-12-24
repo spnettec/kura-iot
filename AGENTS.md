@@ -60,7 +60,7 @@ yofc-iot (root, packaging: pom)
 
 共 8 个 bundle 模块，每个都配置了 `kura-dp-maven-plugin`。`com.yofc.iot.repack/` 目录已整体迁出本仓库：`com.yofc.iot.repack.vertx.db`（重打包的 Vert.x SQL clients + JDBC 驱动）自 2026-05-24 起在 `kura-yofc-runtime` sibling，随 `kura-yofc-runtime.deb` 安装到 `/opt/eclipse/kura/siblings/yofc-runtime/6/`；yofc-iot 应用仍在运行时 Import-Package 其导出的 `io.vertx.*` SQL client 包，应用 MANIFEST 无需改动。原 P2 更新站点 `yofc-repo` 已不存在。
 
-关键版本以根 `pom.xml` 为准：PLC4J `2.0.0.B-SNAPSHOT`、Vert.x `5.2.1`、Netty `4.2.19.Final`、Milo `1.1.4`（内嵌，注意官方 OPC UA 驱动 sibling 用的是 1.1.2）、Jackson 3 `3.2.0`、Paho `1.2.5`、Groovy `5.0.5`、H2 `2.3.232`。
+关键版本以根 `pom.xml` 为准：PLC4J `2.0.0.B-SNAPSHOT`、Vert.x `5.2.1`、Netty `4.2.19.Final`、Milo `1.1.4`（内嵌，注意官方 OPC UA 驱动 sibling 用的是 1.1.2）、Jackson 3 `3.3.1`、Paho `1.2.5`、Groovy `5.0.5`、H2 `2.3.232`。
 
 ## Key Architecture Patterns
 

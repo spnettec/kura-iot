@@ -34,8 +34,8 @@
         <paho.version>1.2.5</paho.version>
         <osgi.service.version>1.5.0</osgi.service.version>
         <service.metatype.annotations.version>1.4.1</service.metatype.annotations.version>
-        <jackson.version>3.2.0</jackson.version>
-        <jackson.broken.version>2.22</jackson.broken.version>
+        <jackson.version>3.3.1</jackson.version>
+        <jackson.broken.version>2.23</jackson.broken.version>
         <fastjson2.version>2.0.62</fastjson2.version>
         <log4j-api.version>2.26.0</log4j-api.version>
         <junit-platform-engine.version>1.14.4</junit-platform-engine.version>
