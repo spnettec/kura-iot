@@ -3,9 +3,8 @@ package com.yofc.iot.component.impl;
 import static java.util.Objects.requireNonNull;
 
 import java.io.IOException;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
@@ -22,6 +21,7 @@ import org.eclipse.kura.configuration.ConfigurableComponent;
 import org.eclipse.kura.driver.ChannelDescriptor;
 import org.eclipse.kura.driver.Driver;
 import org.eclipse.kura.driver.PreparedRead;
+import org.eclipse.kura.system.SystemService;
 import org.eclipse.kura.type.DataType;
 import org.eclipse.kura.type.TypedValue;
 import org.eclipse.kura.type.TypedValues;
@@ -32,6 +32,7 @@ import org.osgi.service.component.annotations.Component;
 import org.osgi.service.component.annotations.ConfigurationPolicy;
 import org.osgi.service.component.annotations.Deactivate;
 import org.osgi.service.component.annotations.Modified;
+import org.osgi.service.component.annotations.Reference;
 import org.osgi.service.metatype.annotations.AttributeDefinition;
 import org.osgi.service.metatype.annotations.Designate;
 import org.osgi.service.metatype.annotations.ObjectClassDefinition;
@@ -48,6 +49,12 @@ import com.yofc.vertx.osgi.api.Utils;
 public class H2MVStoreDriver implements Driver, ConfigurableComponent {
 
     private static final Logger logger = LoggerFactory.getLogger(H2MVStoreDriver.class);
+    private static final String DEFAULT_FILE = "${kura.data}/tagdata";
+    private static final Path LEGACY_FILE = Path.of("/var/kura/tagdata");
+
+    @Reference
+    private SystemService systemService;
+
     private final AtomicReference<Config> options = new AtomicReference<>();
     private H2MVStoreDriverState state = new H2MVStoreDriverState(null, null);
 
@@ -79,20 +86,28 @@ public class H2MVStoreDriver implements Driver, ConfigurableComponent {
         }
     }
 
-    private static String getFilename(String fileName) throws IOException {
-        Path p1 = FileSystems.getDefault().getPath(fileName);
-        if (p1.toFile().exists()) {
-            return fileName;
+    static Path resolveFile(String configured, String dataDirectory, Path legacyFile) throws IOException {
+        if (configured != null && !configured.isBlank() && !DEFAULT_FILE.equals(configured)) {
+            if (!legacyFile.toString().equals(configured)) {
+                return Path.of(configured);
+            }
+            // Old snapshots contain the absolute default. Only a confirmed absence permits a new store.
+            if (!Files.notExists(legacyFile, LinkOption.NOFOLLOW_LINKS)) {
+                return legacyFile.toRealPath();
+            }
         }
-        if (p1.getParent() != null) // null will be returned if the path has no parent
-        {
-            Files.createDirectories(p1.getParent());
+        if (dataDirectory == null || dataDirectory.isBlank()) {
+            throw new IOException("Kura data directory is not configured");
         }
-        try {
-            Files.createFile(p1);
-        } catch (FileAlreadyExistsException e) {
+        return Path.of(dataDirectory).resolve("tagdata");
+    }
+
+    private MVStore openStore(final Config config) throws IOException {
+        Path file = resolveFile(config.file(), this.systemService.getKuraDataDirectory(), LEGACY_FILE);
+        if (file.getParent() != null && !Files.isDirectory(file.getParent())) {
+            Files.createDirectories(file.getParent());
         }
-        return fileName;
+        return MVStore.open(file.toString());
     }
 
     @Activate
@@ -117,10 +132,11 @@ public class H2MVStoreDriver implements Driver, ConfigurableComponent {
             disconnect();
             connect();
         } catch (ConnectionException e) {
-            logger.warn("Unable to Disconnect H2MVStoreDriver ...");
+            logger.warn("Unable to reconnect H2MVStoreDriver after configuration update", e);
+            return;
         }
 
-        logger.info("Updating H2MVStoreDriver Driver... Done");
+        logger.info("Updating H2MVStoreDriver ... Done");
     }
 
     @Deactivate
@@ -142,11 +158,16 @@ public class H2MVStoreDriver implements Driver, ConfigurableComponent {
             if (this.state.options != currentOptions) {
                 logger.info("configuration changed, disconnecting...");
                 disconnect();
-                MVStore s = MVStore.open(getFilename(currentOptions.file()));
-                s.setVersionsToKeep(0);
-                MVMap<String, Object> map = s.openMap(currentOptions.data());
-                this.state = new H2MVStoreDriverState(currentOptions, map);
-                logger.info("configuration changed, disconnecting...Done");
+                MVStore store = openStore(currentOptions);
+                try {
+                    store.setVersionsToKeep(0);
+                    MVMap<String, Object> map = store.openMap(currentOptions.data());
+                    this.state = new H2MVStoreDriverState(currentOptions, map);
+                } catch (RuntimeException e) {
+                    store.closeImmediately();
+                    throw e;
+                }
+                logger.info("H2MVStoreDriver connected");
             }
 
         } catch (Exception e) {
@@ -157,7 +178,7 @@ public class H2MVStoreDriver implements Driver, ConfigurableComponent {
     @Override
     public void disconnect() throws ConnectionException {
         if (this.state.client != null && !this.state.client.getStore().isClosed()) {
-            logger.debug("Disconnecting from AB PLC...");
+            logger.debug("Disconnecting from H2MVStoreDriver...");
             try {
                 this.state.client.getStore().close();
                 this.state = new H2MVStoreDriverState(null, null);
@@ -263,7 +284,7 @@ public class H2MVStoreDriver implements Driver, ConfigurableComponent {
     @interface Config {
 
         @AttributeDefinition(name = "%file", description = "%fileDesc", required = false)
-        String file() default "/var/kura/tagdata";
+        String file() default DEFAULT_FILE;
 
         @AttributeDefinition(name = "%data", description = "%dataDesc")
         String data() default "data";
