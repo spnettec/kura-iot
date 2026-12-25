@@ -87,9 +87,18 @@ public class H2MVStoreDriver implements Driver, ConfigurableComponent {
     }
 
     static Path resolveFile(String configured, String dataDirectory, Path legacyFile) throws IOException {
-        if (configured != null && !configured.isBlank() && !DEFAULT_FILE.equals(configured)) {
-            if (!legacyFile.toString().equals(configured)) {
-                return Path.of(configured);
+        String file = configured == null ? "" : configured.strip();
+        if (!file.isEmpty() && !file.equals(configured)) {
+            // Older drivers treated surrounding whitespace as part of the file name.
+            // Only discard it when the literal file is known to be absent.
+            Path literal = Path.of(configured);
+            if (!Files.notExists(literal, LinkOption.NOFOLLOW_LINKS)) {
+                return literal.toRealPath();
+            }
+        }
+        if (!file.isEmpty() && !DEFAULT_FILE.equals(file)) {
+            if (!legacyFile.toString().equals(file)) {
+                return Path.of(file);
             }
             // Old snapshots contain the absolute default. Only a confirmed absence permits a new store.
             if (!Files.notExists(legacyFile, LinkOption.NOFOLLOW_LINKS)) {
